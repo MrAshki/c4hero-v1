@@ -3,10 +3,13 @@
 This independent distribution adds shared document links, Markdown editing and container information for the assistant.
 It is based on c4hero. See [NOTICE](NOTICE), [LICENSE](LICENSE) and [TRADEMARKS.md](TRADEMARKS.md).
 
-Install Docker Desktop with Linux containers. Run this command to start the editor.
+### First start
+
+Start Docker Desktop with Linux containers. Run this command once.
+Docker downloads the image only if it is missing from the local cache.
 
 ```sh
-docker run --rm -d --pull=always --name architecture-desk -p 127.0.0.1:18473:8080 ghcr.io/mrashki/c4hero-v1:latest
+docker run -d --restart unless-stopped --name architecture-desk -p 127.0.0.1:18473:8080 ghcr.io/mrashki/c4hero-v1:latest
 ```
 
 Open http://127.0.0.1:18473 in Chrome or Edge. Open your architecture folder as a collection.
@@ -17,10 +20,42 @@ Changes to architecture files do not require an image build.
 
 The host uses port 18473. The container uses port 8080.
 
-To update a running editor, save your work, run `docker stop architecture-desk` and repeat the start command.
-If the editor is stopped, run only the start command. No local source folder is necessary.
+### Daily use
+
+Docker keeps the container when it stops. When Docker starts, it starts the editor again
+unless you stopped the container manually. You can open the editor at the same address.
+
+| Task | Command |
+| --- | --- |
+| Stop the editor | `docker stop architecture-desk` |
+| Start the existing container | `docker start architecture-desk` |
+| Restart the editor | `docker restart architecture-desk` |
+
+### Update the editor
+
+Save your work. Download the new image first.
+
+```sh
+docker pull ghcr.io/mrashki/c4hero-v1:latest
+```
+
+Continue only if the download succeeds. Replace the container to use the new image.
+Skip the stop command if the container is already stopped.
+If the previous container disappears when you stop it, skip the removal command.
+
+```sh
+docker stop architecture-desk
+docker rm architecture-desk
+docker run -d --restart unless-stopped --name architecture-desk -p 127.0.0.1:18473:8080 ghcr.io/mrashki/c4hero-v1:latest
+```
+
+Refresh the browser. Your architecture files stay in the local project folder.
+You can run and update the editor without a local copy of the source code.
+
+### Build and publish
+
 To build locally, run `docker build -t architecture-desk:local .`.
-Use the local tag in the start command and omit `--pull=always`.
+Use the local tag in the first start command.
 
 Each push to `main` starts a build. After the checks pass, the current head updates `latest`.
 A published GitHub release adds its version tag, for example `v1.0.1`. It leaves `latest` unchanged.

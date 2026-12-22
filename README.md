@@ -15,12 +15,18 @@ Use [AGENTS.md](templates/AGENTS.md) in that folder. You can also get it from ht
 Start Codex in the architecture folder or tell it to read the file explicitly.
 Changes to architecture files do not require an image build.
 
-To update, run `docker stop architecture-desk` and repeat the start command.
+If port 8080 is in use, replace `127.0.0.1:8080:8080` with `127.0.0.1:8081:8080`.
+Then open http://127.0.0.1:8081 in the browser.
+
+To update a running editor, save your work, run `docker stop architecture-desk` and repeat the start command.
+If the editor is stopped, run only the start command. No local source folder is necessary.
 To build locally, run `docker build -t architecture-desk:local .`.
 Use the local tag in the start command and omit `--pull=always`.
 
-Publish a GitHub release with a tag such as `v1.0.0` to build the image.
-The workflow pushes the release tag and commit tag. Stable releases also update `latest`.
+Each push to `main` starts a build. After the checks pass, the current head updates `latest`.
+A published GitHub release adds its version tag, for example `v1.0.1`. It leaves `latest` unchanged.
+Use a version tag instead of `latest` in the start command to keep a specific version.
+Each published build also has a `sha-<commit>` tag. Manual runs use the same rules for main and tags.
 The upstream documentation follows.
 
 # c4hero

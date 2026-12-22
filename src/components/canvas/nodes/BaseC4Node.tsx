@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useLayoutEffect } from 'react'
+import { Fragment, useState, useRef, useCallback, useLayoutEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { LucideIcon } from 'lucide-react'
 import {
@@ -16,6 +16,8 @@ import { useZoomLevel } from '@/hooks/useZoomLevel'
 import { pickHighlightReason } from '@/lib/highlight'
 import { findPerspective, perspectiveColor } from '@/lib/perspectives'
 
+import { ShapeFrame } from './ShapeFrame'
+import { frameFor } from './shapeFrames'
 import { SHAPE_ICON_MAP } from '@/lib/nodeIcons'
 import { summaryOpacity, headerScale, OPEN_HEADER, LABEL_BELOW } from '@/lib/zoom/motion'
 import { useViewportStore } from '@xyflow/react'
@@ -71,7 +73,10 @@ export default function BaseC4Node({
 
   // ─── Resolve tag style overrides ──────────────────────────────────
   const ResolvedIcon = (style?.shape && SHAPE_ICON_MAP[style.shape]) || Icon
-  const isPerson = style?.shape === 'Person'
+  const shape = element.properties?.['c4hero.shape'] || style?.shape
+  const isPerson = shape === 'Person'
+  const frame = frameFor(shape)
+  const Content = frame ? 'div' : Fragment
   // Theme/tag styles apply to all elements. External elements are distinguished
   // by their dashed border and "External" chip label — not by opting out of color.
   const resolvedTint = style?.background ?? tint
@@ -166,6 +171,8 @@ export default function BaseC4Node({
   return (
     <div
       ref={cardRef}
+      data-shape={shape}
+      data-framed={frame ? true : undefined}
       data-semantic-expandable={data.semantic?.expandable || undefined}
       data-semantic-reveal={data.semantic ? data.semantic.reveal : undefined}
       data-semantic-label={labelOnly || undefined}
@@ -178,8 +185,10 @@ export default function BaseC4Node({
           width: data.semantic.width,
         } : {}),
         ['--semantic-content-opacity' as string]: summaryOpacity(data.semantic?.reveal ?? 0),
-        background: resolvedTint,
-        border: resolvedBorder,
+        background: frame ? 'transparent' : resolvedTint,
+        border: frame ? 'none' : resolvedBorder,
+        ...(shape === 'Box' && { borderRadius: 0 }),
+        ...(frame && { display: 'grid', padding: 0, ...frame.layout }),
         // Per-node tier color for selection halo, hover handles, and the
         // connection-target indicator. Cascades to children. Falls back to
         // the theme-wide selection color via the CSS rules.
@@ -191,6 +200,8 @@ export default function BaseC4Node({
       aria-label={`${ariaPrefix}: ${element.name}${technology ? ` (${technology})` : ''}${element.description ? ` - ${element.description}` : ''}`}
       aria-selected={selected}
     >
+      {frame && <ShapeFrame frame={frame} fill={resolvedTint} stroke={borderColor}
+        width={selected ? 2 : borderWidth} line={selected ? 'solid' : borderLine} />}
       <StatusDot status={element.status} />
       {elementViolations.length > 0 && (
         <span
@@ -204,6 +215,7 @@ export default function BaseC4Node({
         </span>
       )}
 
+      <Content>
       {/* Row 1: icon + title + action buttons */}
       <div className="c4-node-header" style={{ display: 'flex', alignItems: 'center', gap: '8px', ...(titleScale !== 1 && { transform: `scale(${titleScale})`, transformOrigin: 'left top' }) }}>
         {isPerson ? (
@@ -384,9 +396,10 @@ export default function BaseC4Node({
         </div>
       )}
 
+      </Content>
       {labelOnly && <div className="c4-node-label" aria-hidden="true" style={{ color: style?.color ?? resolvedTypeColor }}>{element.name}</div>}
       {data.semantic?.expandable && <div className="semantic-frame" aria-hidden="true" style={{ position: 'absolute', inset: 7, border: `var(--zoom-inset-width, 1px) solid var(--zoom-inset-color, ${borderColor})`, borderRadius: isPerson ? 999 : 7, opacity: 'calc(var(--zoom-inset-opacity, .52) * var(--semantic-content-opacity, 1))', pointerEvents: 'none' }} />}
-      <NodeHandles />
+      <NodeHandles shape={shape} />
       {reasonLabel && (
         <span
           className="c4-highlight-label"

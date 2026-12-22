@@ -31,15 +31,27 @@ const POSITION_MAP: Record<Side, Position> = {
   right: Position.Right,
 }
 
-function getHandleStyle(side: Side, slot: string): React.CSSProperties {
+// Inset off-centre handles to the contour instead of the bounding box.
+function getHandleStyle(side: Side, slot: string, shape?: string): React.CSSProperties {
   const offset = slotOffset(slot)
-  if (side === 'top' || side === 'bottom') {
-    return { left: offset }
+  const horizontal = side === 'top' || side === 'bottom'
+  const position = horizontal ? { left: offset } : { top: offset }
+  const distance = Math.abs(parseFloat(offset) - 50)
+  const curve = 1 - Math.sqrt(1 - (distance / 50) ** 2)
+  let inset = 0
+  switch (shape) {
+    case 'Diamond': inset = distance; break
+    case 'Circle':
+    case 'Ellipse': inset = 50 * curve; break
+    case 'Hexagon': inset = horizontal ? Math.max(0, distance - 37) * 50 / 13 : distance * 0.26; break
+    case 'Cylinder': inset = horizontal ? 10 * curve : 0; break
+    case 'Pipe': inset = horizontal ? 0 : 9 * curve; break
+    case 'Folder': inset = side === 'top' && parseFloat(offset) >= 43 ? 14 : 0; break
   }
-  return { top: offset }
+  return inset ? { ...position, [side]: `${inset}%` } : position
 }
 
-export default function NodeHandles() {
+export default function NodeHandles({ shape }: { shape?: string }) {
   const nodeId = useNodeId()
   const { nodesStore, optionsStore } = useReactFlowStoreApi()
   const prepareConnection = () => {
@@ -70,7 +82,7 @@ export default function NodeHandles() {
     // Occupied slots grow from zero to their visible size. Refresh the handle
     // measurements after React commits those classes, including on reveal.
     if (nodeId) updateNodeInternals(nodeId)
-  }, [nodeId, connectedEdges, updateNodeInternals])
+  }, [nodeId, connectedEdges, updateNodeInternals, shape])
 
   // Slots this node's own edges land on, keyed by side. A slot counts as
   // occupied whichever end of the edge it is — the source dot and the target
@@ -128,7 +140,7 @@ export default function NodeHandles() {
                 position={pos}
                 id={targetId}
                 className={targetClass}
-                style={getHandleStyle(side, slot)}
+                style={getHandleStyle(side, slot, shape)}
                 isConnectableStart={false}
                 aria-hidden="true"
               />
@@ -137,7 +149,7 @@ export default function NodeHandles() {
                 position={pos}
                 id={sourceId}
                 className={sourceClass}
-                style={getHandleStyle(side, slot)}
+                style={getHandleStyle(side, slot, shape)}
                 aria-hidden="true"
               />
             </span>

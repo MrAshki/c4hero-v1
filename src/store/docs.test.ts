@@ -25,6 +25,7 @@ vi.mock('@/lib/folderIO', () => ({
 import { useDocsStore, bundleKey, selectElementDocs, selectElementHasDocs, selectWorkspaceDocs } from './docs'
 import { useWorkspaceStore } from '@/store/workspace'
 import { parseDSL, serializeDSL } from '@/lib/dsl'
+import { buildDocsContext } from '@/lib/ai/docsContext'
 
 const DSL = `
 workspace "Shop" {
@@ -60,6 +61,99 @@ afterEach(() => {
 })
 
 describe('useDocsStore.load', () => {
+  it('shares documents and updates assistant associations without changing the source bundles', async () => {
+    const { workspace: ws } = parseDSL(`workspace "Parcel Lab" {
+      model {
+        parcel = softwareSystem "Parcel Lab" {
+          !docs docs
+          !adrs adrs
+          api = container "Backend API"
+          agent = container "Agent Runtime"
+        }
+      }
+    }`)
+    fs.set('docs/job.md', '# Job')
+    fs.set('docs/api.md', '# API')
+    fs.set('docs/agent.md', '# Runtime')
+    fs.set('adrs/0001-job-id.md', '# 1. Job ID')
+    fs.set('private.md', '# Private')
+    const { load } = useDocsStore.getState()
+    await load(ws)
+    const before = buildDocsContext(useDocsStore.getState().bundles, ws)
+    expect(before?.included).toBe(4)
+    const shared = ['docs/job.md', 'adrs/0001-job-id.md']
+    fs.set('documentation-map.json', JSON.stringify({
+      api: [...shared, 'docs/api.md', 'docs/job.md', 'private.md'],
+      agent: [...shared, 'docs/agent.md'],
+      parcel: shared,
+    }))
+    await load(ws)
+    const { bundles, links } = useDocsStore.getState()
+    const api = selectElementDocs(bundles, ws, 'api', links)
+    const agent = selectElementDocs(bundles, ws, 'agent', links)
+    expect(api.docs.map(d => d.title)).toEqual(['Job', 'API'])
+    expect(agent.docs.map(d => d.title)).toEqual(['Job', 'Runtime'])
+    expect(api.docs[0]).toBe(agent.docs[0])
+    expect(api.adrs).toHaveLength(1)
+    expect(api.adrs[0]).toBe(agent.adrs[0])
+    expect(selectElementDocs(bundles, ws, 'parcel', links).docs).toHaveLength(3)
+    expect(selectElementHasDocs(bundles, ws.model.softwareSystems[0].containers[1], links)).toBe(true)
+    expect(buildDocsContext(bundles, ws)).toEqual(before)
+    const context = () => {
+      const state = useDocsStore.getState()
+      return buildDocsContext(state.bundles, ws, null, { links: state.links })!
+    }
+    expect(context().text.match(/containers: Backend API \[api\], Agent Runtime \[agent\]/g)).toHaveLength(2)
+    expect(context().included).toBe(4)
+    useWorkspaceStore.getState().loadWorkspace(ws)
+    const { changeLink } = useDocsStore.getState()
+    const original = new Map(fs)
+    for (const [kind, path] of [['docs', shared[0]], ['adrs', shared[1]]] as const) {
+      expect(await changeLink('api', kind, path, false)).toBe(true)
+      const header = () => context().text.split('\n').find(line => line.startsWith('=== ' + path.slice(0, -3) + ' |'))
+      expect(header()).toContain('containers: Agent Runtime [agent]')
+      expect(header()).not.toContain('[api]')
+      const saved = JSON.parse(fs.get('documentation-map.json')!)
+      expect(saved.api).not.toContain(path)
+      expect(saved.agent).toContain(path)
+      expect(saved.api).toContain('private.md')
+      await load(ws)
+      expect(useDocsStore.getState().links.get('api')![kind].some(d => d.path === path)).toBe(false)
+      expect(await changeLink('api', kind, path, true)).toBe(true)
+      expect(header()).toContain('containers: Backend API [api], Agent Runtime [agent]')
+      expect(await changeLink('api', kind, path, true)).toBe(true)
+      expect(JSON.parse(fs.get('documentation-map.json')!).api.filter((p: string) => p === path)).toHaveLength(1)
+    }
+    expect(await changeLink('api', 'docs', 'private.md', true)).toBe(false)
+    expect(await changeLink('parcel', 'docs', 'docs/job.md', false)).toBe(false)
+    expect(buildDocsContext(useDocsStore.getState().bundles, ws)).toEqual(before)
+    for (const [path, text] of original) {
+      if (path !== 'documentation-map.json') expect(fs.get(path)).toBe(text)
+    }
+    fs.set('documentation-map.json', '{')
+    expect(await changeLink('api', 'docs', 'docs/job.md', false)).toBe(false)
+    expect(fs.get('documentation-map.json')).toBe('{')
+    await load(ws)
+    expect(useDocsStore.getState().links.size).toBe(0)
+    expect(context()).toEqual(before)
+    expect(buildDocsContext(useDocsStore.getState().bundles, ws)).toEqual(before)
+  })
+
+  it('checks the document kind in version 1 maps and clears links on reset', async () => {
+    fs.set('docs/overview.md', '# Overview')
+    fs.set('documentation-map.json', JSON.stringify({
+      version: 1, elements: { shop: { docs: ['docs/overview.md'], adrs: ['docs/overview.md'] } },
+    }))
+    await useDocsStore.getState().load(loadWs())
+    expect(useDocsStore.getState().links.get('shop')).toMatchObject({ docs: [{ title: 'Overview' }], adrs: [] })
+    expect(await useDocsStore.getState().changeLink('shop', 'docs', 'docs/overview.md', false)).toBe(true)
+    expect(JSON.parse(fs.get('documentation-map.json')!)).toEqual({
+      version: 1, elements: { shop: { docs: [], adrs: ['docs/overview.md'] } },
+    })
+    useDocsStore.getState().reset()
+    expect(useDocsStore.getState().links.size).toBe(0)
+  })
+
   it('reads every referenced bundle and marks missing folders', async () => {
     fs.set('docs/overview.md', '---\ntype: Documentation\ntitle: Overview\n---\n\n# Overview')
     fs.set('docs/index.md', '# Docs')

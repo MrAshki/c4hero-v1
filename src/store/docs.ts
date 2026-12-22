@@ -28,6 +28,66 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('docs')
 
+type Links = Map<string, Record<DocsKind, DocConcept[]>>
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+const mapFile = 'documentation-map.json'
+
+function parseMap(text: string | null) {
+  const raw: unknown = JSON.parse(text ?? '{}')
+  if (!isRecord(raw)) throw new Error('Invalid documentation map')
+  const flat = !('version' in raw) || Array.isArray(raw.version)
+  const entries = flat ? raw : raw.version === 1 ? raw.elements : null
+  if (!isRecord(entries)) throw new Error('Unsupported documentation map')
+  return { raw, flat, entries }
+}
+
+function updatedMap(text: string | null, id: string, kind: DocsKind, path: string, add: boolean) {
+  const { raw, flat, entries } = parseMap(text)
+  const entry = Object.hasOwn(entries, id) ? entries[id] : undefined
+  const target = flat ? entries : (entry === undefined ? {} : entry)
+  if (!isRecord(target)) throw new Error('Invalid element entry')
+  const key = flat ? id : kind
+  const paths = Object.hasOwn(target, key) ? target[key] : []
+  if (!Array.isArray(paths) || paths.some(p => typeof p !== 'string')) throw new Error('Invalid paths')
+  if (paths.includes(path) === add) return text
+  const next = add ? [...paths, path] : paths.filter(p => p !== path)
+  const value = flat ? next : { ...target, [kind]: next }
+  const changed = { ...entries, [id]: value }
+  return JSON.stringify(flat ? changed : { ...raw, elements: changed }, null, 2) + '\n'
+}
+
+// Resolve only files already loaded from DSL directives. Never read a path from the map.
+function resolveLinks(bundles: DocsState['bundles'], text: string | null): Links {
+  const links: Links = new Map()
+  try {
+    if (!text) return links
+    const { flat, entries } = parseMap(text)
+    const index: Record<DocsKind, Map<string, DocConcept>> = { docs: new Map(), adrs: new Map() }
+    for (const bundle of Object.values(bundles)) {
+      if (bundle) for (const doc of bundle.concepts) index[bundle.kind].set(doc.path, doc)
+    }
+    for (const [id, entry] of Object.entries(entries)) {
+      const linked: Record<DocsKind, DocConcept[]> = { docs: [], adrs: [] }
+      for (const kind of ['docs', 'adrs'] as const) {
+        const paths = flat ? entry : isRecord(entry) ? entry[kind] : null
+        if (!Array.isArray(paths)) continue
+        for (const path of new Set(paths)) {
+          const doc = typeof path === 'string' && index[kind].get(path)
+          if (doc) linked[kind].push(doc)
+        }
+      }
+      if (linked.docs.length || linked.adrs.length) links.set(id, linked)
+    }
+  } catch (err) {
+    log.warn('Cannot read documentation-map.json', err)
+  }
+  return links
+}
+
 /**
  * The documentation attached to the open workspace through `!docs` / `!adrs`
  * directives, read from disk as OKF bundles. Lives beside the workspace store
@@ -39,6 +99,9 @@ const log = createLogger('docs')
  */
 
 export interface DocsState {
+  links: Links
+  savingLink: boolean
+  changeLink: (id: string, kind: DocsKind, path: string, add: boolean) => Promise<boolean>
   /** Loaded bundles keyed by `kind:dir`. A key maps to `null` while its
    *  folder does not exist on disk. */
   bundles: Record<string, DocsBundle | null>
@@ -64,6 +127,8 @@ export { bundleKey }
 let loadTicket = 0
 
 export const useDocsStore = create<DocsState>((set, get) => ({
+  links: new Map(),
+  savingLink: false,
   bundles: {},
   loaded: false,
 
@@ -71,7 +136,7 @@ export const useDocsStore = create<DocsState>((set, get) => ({
     const ticket = ++loadTicket
     const refs = allDocsDirs(ws)
     if (!getCurrentDirHandle() || refs.length === 0) {
-      set({ bundles: {}, loaded: true })
+      set({ bundles: {}, links: new Map(), loaded: true })
       return
     }
     const bundles: Record<string, DocsBundle | null> = {}
@@ -97,7 +162,39 @@ export const useDocsStore = create<DocsState>((set, get) => ({
       }
     }))
     if (ticket !== loadTicket) return
-    set({ bundles, loaded: true })
+    const text = await readTextFileAt(mapFile).catch((err) => {
+      log.warn('Cannot read documentation map', err)
+      return null
+    })
+    if (ticket !== loadTicket) return
+    set({ bundles, links: resolveLinks(bundles, text), loaded: true })
+  },
+
+  changeLink: async (id, kind, path, add) => {
+    const { bundles, savingLink } = get()
+    const ticket = loadTicket
+    const ws = useWorkspaceStore.getState().workspace
+    const element = ws && findElementHelper(ws, id)
+    if (savingLink || !element || !getCurrentDirHandle()) return false
+    const dir = elementDocsScope(element)[kind]
+    if (dir && bundles[bundleKey(kind, dir)]?.concepts.some(c => c.path === path)) return false
+    if (!Object.values(bundles).some(b => b?.kind === kind && b.concepts.some(c => c.path === path))) return false
+    set({ savingLink: true })
+    try {
+      // Merge into the latest file. Preserve other elements and unresolved references.
+      const text = await readTextFileAt(mapFile)
+      if (ticket !== loadTicket || ws !== useWorkspaceStore.getState().workspace) return false
+      const next = updatedMap(text, id, kind, path, add)
+      if (next !== text && next !== null && !(await writeTextFileAt(mapFile, next))) return false
+      if (ticket !== loadTicket) return false
+      set({ links: resolveLinks(bundles, next) })
+      return true
+    } catch (err) {
+      log.warn('Cannot update documentation map', err)
+      return false
+    } finally {
+      set({ savingLink: false })
+    }
   },
 
   create: async (kind, scope, input) => {
@@ -149,7 +246,7 @@ export const useDocsStore = create<DocsState>((set, get) => ({
     return path
   },
 
-  reset: () => { loadTicket++; set({ bundles: {}, loaded: false }) },
+  reset: () => { loadTicket++; set({ bundles: {}, links: new Map(), loaded: false }) },
 }))
 
 // ─── Selectors ───────────────────────────────────────────────────────
@@ -178,14 +275,22 @@ export function selectWorkspaceDocs(bundles: DocsState['bundles'], ws: Workspace
   return collect(bundles, workspaceDocsScope(ws))
 }
 
-export function selectElementDocs(bundles: DocsState['bundles'], ws: Workspace, elementId: string): ScopedDocs {
+export function selectElementDocs(bundles: DocsState['bundles'], ws: Workspace, elementId: string, links?: Links): ScopedDocs {
   const element = findElementHelper(ws, elementId)
-  return collect(bundles, element ? elementDocsScope(element) : {})
+  const result = collect(bundles, element ? elementDocsScope(element) : {})
+  const linked = element && links?.get(elementId)
+  if (linked) {
+    for (const kind of ['docs', 'adrs'] as const) {
+      const own = new Set(result[kind].map((doc) => doc.path))
+      result[kind] = result[kind].concat(linked[kind].filter((doc) => !own.has(doc.path)))
+    }
+  }
+  return result
 }
 
-/** Whether one element's own bundles hold at least one concept — what the
- *  canvas badges. A primitive, so nodes can subscribe to it directly. */
-export function selectElementHasDocs(bundles: DocsState['bundles'], element: Pick<ModelElement, 'directives'>): boolean {
+/** Subscribe to the badge state without building the full inspector list. */
+export function selectElementHasDocs(bundles: DocsState['bundles'], element: Pick<ModelElement, 'id' | 'directives'>, links?: Links): boolean {
+  if (links?.has(element.id)) return true
   const scope = elementDocsScope(element)
   return (['docs', 'adrs'] as const).some((kind) => {
     const dir = scope[kind]

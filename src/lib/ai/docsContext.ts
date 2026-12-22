@@ -28,6 +28,8 @@ export interface DocsContext {
 }
 
 export interface DocsContextOptions {
+  /** Resolved links from the same snapshot as the bundles. */
+  links?: ReadonlyMap<string, Record<DocsKind, readonly DocConcept[]>>
   /** Whole-section budget in characters (roughly a quarter of that in tokens). */
   maxChars?: number
   /** Per-document body cap; longer bodies are clipped at a line break. */
@@ -36,7 +38,7 @@ export interface DocsContextOptions {
   preferredConceptIds?: readonly string[]
 }
 
-const DEFAULTS: Required<DocsContextOptions> = { maxChars: 12000, maxDocChars: 2000, preferredConceptIds: [] }
+const DEFAULTS = { maxChars: 12000, maxDocChars: 2000, preferredConceptIds: [] }
 
 export function conceptId(concept: Pick<DocConcept, 'path'>): string {
   return concept.path.replace(/\.md$/i, '')
@@ -58,6 +60,7 @@ interface Candidate {
   tier: number
   /** Element the bundle belongs to, when element-scoped. */
   about?: string
+  containers?: Map<string, string>
 }
 
 /** Build the section, or `null` when the workspace has no readable documents. */
@@ -71,7 +74,7 @@ export function buildDocsContext(
   const preferred = new Set(preferredConceptIds)
   // Stable sort preserves normal scope/status ranking within each group.
   // Superseded citations remain labelled as history by renderCandidate.
-  const candidates = rankCandidates(bundles, ws, view).sort((a, b) =>
+  const candidates = rankCandidates(bundles, ws, view, options.links).sort((a, b) =>
     Number(preferred.has(conceptId(b.concept))) - Number(preferred.has(conceptId(a.concept))))
   if (candidates.length === 0) return null
 
@@ -100,17 +103,17 @@ export function buildDocsContext(
   return { text: `${header}\n\n${lines.join('\n\n')}`, conceptIds, titles, included, omitted: candidates.length - included }
 }
 
-function rankCandidates(bundles: Record<string, DocsBundle | null>, ws: Workspace, view?: View | null): Candidate[] {
-  const seen = new Set<string>()
-  const out: Candidate[] = []
+function rankCandidates(
+  bundles: Record<string, DocsBundle | null>, ws: Workspace, view?: View | null, links?: DocsContextOptions['links'],
+): Candidate[] {
+  const byPath = new Map<string, Candidate>()
   const take = (kind: DocsKind, dir: string | undefined, tier: number, about?: string) => {
     if (!dir) return
     for (const concept of bundles[bundleKey(kind, dir)]?.concepts ?? []) {
-      if (seen.has(concept.path)) continue
-      seen.add(concept.path)
+      if (byPath.has(concept.path)) continue
       // A superseded decision is history, not guidance: last, whatever its scope.
       const superseded = isSuperseded(concept, kind)
-      out.push({ concept, kind, tier: superseded ? 9 : tier, about })
+      byPath.set(concept.path, { concept, kind, tier: superseded ? 9 : tier, about })
     }
   }
 
@@ -140,6 +143,35 @@ function rankCandidates(bundles: Record<string, DocsBundle | null>, ws: Workspac
       take('docs', scope.docs, 3, el.name)
     }
   }
+  // Annotate existing candidates only. A link cannot introduce new content or
+  // change the citation ID. Keep all owners even when only one is in the view.
+  if (links?.size) {
+    for (const el of elements) {
+      if (el.type !== 'container') continue
+      const mapped = links.get(el.id)
+      const scope = elementDocsScope(el)
+      for (const kind of ['docs', 'adrs'] as const) {
+        const dir = scope[kind]
+        const direct = dir ? bundles[bundleKey(kind, dir)]?.concepts : undefined
+        for (const doc of [...(direct ?? []), ...(mapped?.[kind] ?? [])]) {
+          const candidate = byPath.get(doc.path)
+          if (!candidate || candidate.kind !== kind) continue
+          candidate.containers ??= new Map()
+          candidate.containers.set(el.id, el.name)
+          if (candidate.tier !== 9 && (!inView || inView.has(el.id))) candidate.tier = 0
+        }
+      }
+    }
+  }
+  const out = [...byPath.values()]
+  // A system bundle may contain files for several containers. When the view
+  // targets a subset, prefer its files within the system's existing tier.
+  if (inView && elements.some(el => el.type === 'container' && inView.has(el.id))) {
+    for (const candidate of out) {
+      if (candidate.tier === 0 && candidate.containers &&
+          ![...candidate.containers.keys()].some(id => inView.has(id))) candidate.tier = 0.5
+    }
+  }
   // Stable: ties keep insertion (bundle) order.
   return out.map((c, i) => [c, i] as const).sort((a, b) => a[0].tier - b[0].tier || a[1] - b[1]).map(([c]) => c)
 }
@@ -165,12 +197,15 @@ function renderCandidate(c: Candidate, maxDocChars: number): string {
   const status = isSuperseded(concept, c.kind) ? 'Superseded' : concept.status ?? '-'
   const head = [conceptId(concept), concept.type, status, concept.title].join(' | ')
   const about = c.about ? ` | about: ${c.about}` : ''
+  const containers = c.containers
+    ? ' | containers: ' + [...c.containers].map(([id, name]) => `${name.replace(/[\r\n|]/g, ' ')} [${id}]`).join(', ')
+    : ''
   // Frontmatter is absent from the body, so retain its decision links explicitly.
   const links: string[] = []
   if (concept.supersedes.length) links.push(`Supersedes (files in this bundle): ${concept.supersedes.join(', ')}`)
   if (concept.supersededBy.length) links.push(`Superseded by (files in this bundle): ${concept.supersededBy.join(', ')}`)
   const body = clip(concept.body.trim(), maxDocChars)
-  return [`=== ${head}${about}`, ...links, body].join('\n')
+  return [`=== ${head}${about}${containers}`, ...links, body].join('\n')
 }
 
 function clip(text: string, max: number): string {

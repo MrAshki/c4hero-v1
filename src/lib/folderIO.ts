@@ -1,6 +1,6 @@
 import { sidecarName } from '@/lib/sidecar'
 import { createLogger } from '@/lib/logger'
-import { readTextFileWithLimit, writeFileIfChanged } from '@/lib/fileIO'
+import { assertFileSize, MAX_FILE_SIZE, readTextFileWithLimit, writeFileIfChanged } from '@/lib/fileIO'
 import { isRecord } from '@/lib/guards'
 import { recordSelfDslWrite, recordSelfSidecarWrite } from '@/lib/saveCoordinator'
 import type { WatchedSnapshot } from '@/lib/fileWatch'
@@ -350,6 +350,40 @@ export async function readTextFileAt(relPath: string): Promise<string | null> {
   if (!handle) return null
   const file = await handle.getFile()
   return readTextFileWithLimit(file, 'Document')
+}
+
+// Keep the BOM in the snapshot and reject invalid UTF-8 instead of replacing bytes on save.
+async function documentSource(handle: FileSystemFileHandle) {
+  const file = await handle.getFile()
+  assertFileSize(file, 'Document')
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer())
+}
+
+export async function openDocumentSource(path: string) {
+  const directory = currentDirHandle
+  const handle = await resolveFileHandle(path, false)
+  if (!directory || !handle || !/\.md$/i.test(path)) throw new Error('Document unavailable')
+  const original = await documentSource(handle)
+  return {
+    path, original,
+    async save(text: string) {
+      if (directory !== currentDirHandle || new Blob([text]).size > MAX_FILE_SIZE) return 'failed'
+      // Never recreate a deleted file. Check again after the permission prompt.
+      const writable = await handle.createWritable({ mode: 'exclusive' } as FileSystemCreateWritableOptions)
+      try {
+        if (directory !== currentDirHandle || await documentSource(handle) !== original) {
+          await writable.abort()
+          return 'conflict'
+        }
+        await writable.write(text)
+        await writable.close()
+        return 'saved'
+      } catch (error) {
+        await writable.abort().catch(() => {})
+        throw error
+      }
+    },
+  }
 }
 
 /** Write (create or overwrite) a text file relative to the open folder,

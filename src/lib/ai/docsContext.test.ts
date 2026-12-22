@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildDocsContext, conceptId, conceptTitleMap } from './docsContext'
 import { bundleKey, parseDocsBundle } from '@/lib/docs/bundle'
 import { parseDSL } from '@/lib/dsl'
+import { adrUser, interviewSystem, qaUser, reviewUser } from './prompts'
 
 const DSL = `
 workspace "Shop" {
@@ -50,6 +51,69 @@ function bundles() {
 const ids = (text: string) => [...text.matchAll(/^=== (\S+) \|/gm)].map((m) => m[1])
 
 describe('buildDocsContext', () => {
+  it('keeps one copy of each shared file and all container IDs in each assistant prompt', () => {
+    const w = parseDSL(`workspace "Parcel Lab" {
+      model {
+        parcel = softwareSystem "Parcel Lab" {
+          !docs docs
+          !adrs adrs
+          api = container "Backend API"
+          agent = container "Agent Runtime"
+        }
+      }
+      views {
+        container parcel "Containers" { include * }
+      }
+    }`).workspace
+    const docs = parseDocsBundle('docs', 'docs', [
+      { name: 'agent.md', text: '# Agent\n\nRuntime details.' },
+      { name: 'job.md', text: '# Job\n\nUnique contract body.' },
+    ])
+    const adrs = parseDocsBundle('adrs', 'adrs', [
+      { name: '0001-job.md', text: '# 1. Retry\n\n## Status\n\nAccepted\n\nUnique decision body.' },
+    ])
+    const b = { 'docs:docs': docs, 'adrs:adrs': adrs }
+    const [agent, job] = docs.concepts
+    const links = new Map([
+      ['agent', { docs: [agent, job], adrs: adrs.concepts }],
+      ['api', { docs: [job, job], adrs: adrs.concepts }],
+      ['removed', { docs: [agent], adrs: adrs.concepts }],
+    ])
+    const view = { ...w.views.containerViews[0], elements: [{ id: 'api' }] }
+    const whole = buildDocsContext(b, w, null, { links })!
+    const scoped = buildDocsContext(b, w, view, { links })!
+    expect(ids(scoped.text)).toEqual(['adrs/0001-job', 'docs/job', 'docs/agent'])
+    expect(whole.conceptIds).toEqual(buildDocsContext(b, w)!.conceptIds)
+    expect(scoped.titles).toEqual(whole.titles)
+    for (const prompt of [
+      qaUser(w, null, 'Which containers use retries?', whole),
+      reviewUser(w, view, scoped), interviewSystem(w, view, scoped), adrUser(w, 'Retries', whole),
+    ]) {
+      expect(prompt.match(/Unique contract body\./g)).toHaveLength(1)
+      expect(prompt.match(/Unique decision body\./g)).toHaveLength(1)
+      expect(prompt.match(/containers: Backend API \[api\], Agent Runtime \[agent\]/g)).toHaveLength(2)
+      expect(prompt).toMatch(/^=== docs\/agent .*containers: Agent Runtime \[agent\]$/m)
+      expect(prompt).not.toContain('[removed]')
+    }
+    const preferred = buildDocsContext(b, w, view, { links, maxChars: 1, preferredConceptIds: ['docs/agent'] })!
+    expect(ids(preferred.text)).toEqual(['docs/agent'])
+    expect(preferred.omitted).toBe(2)
+  })
+
+  it('retains history, ignores unknown files and preserves legacy context without links', () => {
+    const w = ws()
+    const b = bundles()
+    expect(buildDocsContext(b, w, null, { links: new Map() })).toEqual(buildDocsContext(b, w))
+    const links = new Map([['web', {
+      docs: [{ ...b['docs:docs'].concepts[0], path: 'private.md', body: 'Unloaded file' }],
+      adrs: b['adrs:decisions'].concepts,
+    }]])
+    const ctx = buildDocsContext(b, w, w.views.containerViews[0], { links })!
+    expect(ctx.text).not.toContain('Unloaded file')
+    expect(ids(ctx.text).at(-1)).toBe('decisions/0001-monolith')
+    expect(ctx.text).toContain('Decision | Superseded | Monolith | containers: Web [web]')
+  })
+
   it('is null when nothing is loaded', () => {
     expect(buildDocsContext({}, ws())).toBeNull()
     expect(buildDocsContext({ [bundleKey('docs', 'docs')]: null }, ws())).toBeNull()

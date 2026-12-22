@@ -37,10 +37,13 @@ export function AdrBody({ provider, workspace, seed }: {
   const draft = (t: string, bg: string | null, citedIds: string[]) => {
     if (!t.trim() || run.loading) return
     run.go(
-      () => draftAdr(provider, workspace, t, workspace ? buildDocsContext(
-        useDocsStore.getState().bundles, workspace, null,
-        { preferredConceptIds: bg ? citedIds : [] },
-      ) : null, bg),
+      () => {
+        const { bundles, links } = useDocsStore.getState()
+        const docs = workspace ? buildDocsContext(bundles, workspace, null, {
+          links, preferredConceptIds: bg ? citedIds : [],
+        }) : null
+        return draftAdr(provider, workspace, t, docs, bg)
+      },
       (m) => { setMd(m); setSavedPath(null) },
     )
   }

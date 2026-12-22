@@ -30,6 +30,7 @@ function ws() {
 beforeEach(() => {
   folderOpen = true
   useDocsStore.setState({
+    links: new Map(),
     bundles: {
       [bundleKey('docs', 'docs')]: parseDocsBundle('docs', 'docs', [
         { name: 'overview.md', text: '---\ntype: Documentation\ntitle: Overview\n---\n\n# Overview\n\nSee [the decision](../decisions/0001-use-postgres.md).' },
@@ -48,6 +49,35 @@ afterEach(() => {
 })
 
 describe('DocsPane', () => {
+  it('shows a linked document and closes it when the selected element changes', () => {
+    const workspace = ws()
+    const docs = useDocsStore.getState().bundles[bundleKey('docs', 'docs')]!.concepts
+    useDocsStore.setState({ links: new Map([['shop', { docs, adrs: [] }]]) })
+    const pane = render(<DocsPane workspace={workspace} elementId="shop" />)
+    expect(screen.getByRole('region', { name: 'Decisions' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }))
+    expect(screen.getByRole('article', { name: 'Overview' })).toBeTruthy()
+    pane.rerender(<DocsPane workspace={workspace} elementId="cust" />)
+    expect(screen.queryByText('Overview')).toBeNull()
+  })
+
+  it('filters available files and reports failed writes without hiding the list', async () => {
+    const changeLink = vi.spyOn(useDocsStore.getState(), 'changeLink').mockResolvedValue(false)
+    try {
+      render(<DocsPane workspace={ws()} elementId="shop" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Link existing' }))
+      const search = screen.getByRole('searchbox')
+      fireEvent.change(search, { target: { value: 'Spanner' } })
+      expect(screen.getByText('No matches.')).toBeTruthy()
+      fireEvent.change(search, { target: { value: 'OVERVIEW' } })
+      fireEvent.click(screen.getByText('docs/overview.md'))
+      expect(await screen.findByRole('alert')).toBeTruthy()
+      expect(changeLink).toHaveBeenCalledWith('shop', 'docs', 'docs/overview.md', true)
+    } finally {
+      changeLink.mockRestore()
+    }
+  })
+
   it('explains that docs need a folder when the workspace is not from one', () => {
     folderOpen = false
     render(<DocsPane workspace={ws()} />)

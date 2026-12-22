@@ -1,0 +1,38 @@
+.doc-editor {
+  background: var(--color-bg-panel);
+  color: var(--color-text-primary);
+  overflow: auto;
+}
+.doc-editor-links {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+.doc-editor-links svg { color: var(--color-accent); }
+.doc-editor-content {
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  height: 52dvh;
+  min-height: 100px;
+  overflow: auto;
+  resize: none;
+  outline-color: var(--color-accent);
+}
+textarea.doc-editor-content { font: 14px/1.65 Consolas, monospace; }
+.doc-editor-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.doc-editor-save {
+  background: var(--color-accent);
+  color: var(--color-bg-primary);
+  font-weight: 600;
+}
+.doc-editor-action:disabled { opacity: 0.5; cursor: default; }

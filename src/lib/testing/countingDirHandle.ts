@@ -11,7 +11,7 @@ export function makeCountingDirHandle(files: Record<string, string> = {}, name =
     createWritable: async () => {
       opened[file] = (opened[file] ?? 0) + 1
       let buf = ''
-      return { write: (d: string) => { buf += d }, close: async () => { content[file] = buf } }
+      return { write: (d: string) => { buf += d }, close: async () => { content[file] = buf }, abort: async () => { buf = '' } }
     },
   })
   const dir = {

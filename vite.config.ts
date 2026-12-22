@@ -6,7 +6,7 @@ import path from 'path'
 import { execSync } from 'child_process'
 import { readFileSync } from 'fs'
 
-const commitHash = execSync('git rev-parse --short HEAD').toString().trim()
+const commitHash = process.env.BUILD_REVISION || execSync('git rev-parse --short HEAD').toString().trim()
 const appVersion = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')).version
 
 export default defineConfig({
@@ -35,8 +35,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['c4-logo.png', 'apple-touch-icon.png'],
       manifest: {
-        name: 'c4hero',
-        short_name: 'c4hero',
+        name: 'Architecture Desk (based on c4hero)',
+        short_name: 'Architecture Desk',
         description: 'Design, document, and share software architecture with C4 model diagrams. Local-first, open source.',
         theme_color: '#0d1117',
         background_color: '#0d1117',

@@ -1,3 +1,28 @@
+## Architecture Desk
+
+This independent distribution adds shared document links, Markdown editing and container information for the assistant.
+It is based on c4hero. See [NOTICE](NOTICE), [LICENSE](LICENSE) and [TRADEMARKS.md](TRADEMARKS.md).
+
+Install Docker Desktop with Linux containers. Run this command to start the editor.
+
+```sh
+docker run --rm -d --pull=always --name architecture-desk -p 127.0.0.1:8080:8080 ghcr.io/mrashki/c4hero-v1:latest
+```
+
+Open http://127.0.0.1:8080 in Chrome or Edge. Open your architecture folder as a collection.
+The browser reads the files on your computer. No volume mount is necessary.
+Use [AGENTS.md](templates/AGENTS.md) in that folder. You can also get it from http://127.0.0.1:8080/AGENTS.md.
+Start Codex in the architecture folder or tell it to read the file explicitly.
+Changes to architecture files do not require an image build.
+
+To update, run `docker stop architecture-desk` and repeat the start command.
+To build locally, run `docker build -t architecture-desk:local .`.
+Use the local tag in the start command and omit `--pull=always`.
+
+Publish a GitHub release with a tag such as `v1.0.0` to build the image.
+The workflow pushes the release tag and commit tag. Stable releases also update `latest`.
+The upstream documentation follows.
+
 # c4hero
 
 [![CI](https://github.com/c4hero/c4hero/actions/workflows/ci.yml/badge.svg)](https://github.com/c4hero/c4hero/actions/workflows/ci.yml)

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
-import { ArrowLeft, BookOpen, FilePlus2, Scale } from 'lucide-react'
+import { ArrowLeft, BookOpen, FilePlus2, Link2, Link2Off, Pencil, Scale } from 'lucide-react'
+import DocumentEditor from './DocumentEditor'
 import type { Workspace } from '@/types/model'
 import type { DocConcept, DocsKind } from '@/lib/docs/bundle'
-import { selectElementDocs, selectWorkspaceDocs, useDocsStore, type ScopedDocs } from '@/store/docs'
+import { bundleKey, selectElementDocs, selectWorkspaceDocs, useDocsStore, type ScopedDocs } from '@/store/docs'
 import { getCurrentDirHandle } from '@/lib/folderIO'
 import { findElementHelper } from '@/store/workspace-helpers'
 import { announce } from '@/lib/announce'
@@ -34,21 +35,53 @@ export interface DocsPaneProps {
 
 export default function DocsPane({ workspace, elementId }: DocsPaneProps) {
   const bundles = useDocsStore((s) => s.bundles)
+  const links = useDocsStore((s) => s.links)
   const loaded = useDocsStore((s) => s.loaded)
   const create = useDocsStore((s) => s.create)
   const scoped: ScopedDocs = useMemo(
-    () => (elementId ? selectElementDocs(bundles, workspace, elementId) : selectWorkspaceDocs(bundles, workspace)),
-    [bundles, workspace, elementId],
+    () => (elementId ? selectElementDocs(bundles, workspace, elementId, links) : selectWorkspaceDocs(bundles, workspace)),
+    [bundles, workspace, elementId, links],
   )
   const [openPath, setOpenPath] = useState<string | null>(null)
   const [creating, setCreating] = useState<DocsKind | null>(null)
   const [busy, setBusy] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const [query, setQuery] = useState('')
+  const [error, setError] = useState(false)
+  const saving = useDocsStore(s => s.savingLink)
+  const changeLink = useDocsStore(s => s.changeLink)
 
   // Selection follows the scope: switching element closes the reader.
-  useEffect(() => { setOpenPath(null); setCreating(null) }, [elementId])
+  useEffect(() => {
+    setOpenPath(null)
+    setCreating(null)
+    setPicking(false)
+    setQuery('')
+    setError(false)
+  }, [elementId])
 
   const folderOpen = !!getCurrentDirHandle()
   const all = useMemo(() => [...scoped.docs, ...scoped.adrs], [scoped])
+  const catalog = useMemo(() => {
+    const files = new Map<string, { kind: DocsKind; doc: DocConcept }>()
+    for (const bundle of Object.values(bundles)) {
+      if (bundle) for (const doc of bundle.concepts) files.set(doc.path, { kind: bundle.kind, doc })
+    }
+    return [...files.values()].sort((a, b) => a.doc.path.localeCompare(b.doc.path))
+  }, [bundles])
+  const owners = useMemo(() => {
+    const names = new Map<string, string[]>()
+    for (const [id, linked] of links) {
+      const el = findElementHelper(workspace, id)
+      if (!el) continue
+      for (const doc of [...linked.docs, ...linked.adrs]) {
+        const list = names.get(doc.path) ?? []
+        list.push(el.name)
+        names.set(doc.path, list)
+      }
+    }
+    return names
+  }, [links, workspace])
   // Structurizr accepts `!docs` / `!adrs` in workspace, softwareSystem,
   // container and component blocks — not in a person's — so never offer to
   // write a line there that would make the DSL unloadable elsewhere.
@@ -66,6 +99,9 @@ export default function DocsPane({ workspace, elementId }: DocsPaneProps) {
   if (open) {
     return (
       <DocReader
+        key={open.path}
+        owners={owners.get(open.path) ?? []}
+        workspace={workspace}
         concept={open}
         siblings={all}
         onBack={() => setOpenPath(null)}
@@ -94,6 +130,59 @@ export default function DocsPane({ workspace, elementId }: DocsPaneProps) {
     return <NewDocForm kind={creating} busy={busy} onCancel={() => setCreating(null)} onSubmit={(t, d) => void submit(creating, t, d)} />
   }
 
+  async function update(kind: DocsKind, doc: DocConcept, add: boolean) {
+    if (!elementId) return
+    const ok = await changeLink(elementId, kind, doc.path, add)
+    setError(!ok)
+    if (ok) {
+      setPicking(false)
+      setQuery('')
+      announce(add ? 'Document linked' : 'Document unlinked. The file is safe.')
+    }
+  }
+
+  const warning = error && <div role="alert" style={{ fontSize: 'var(--text-xs)' }}>
+    Cannot save the link. Check documentation-map.json and folder permissions.
+  </div>
+
+  if (picking) {
+    const attached = new Set(all.map(c => c.path))
+    const search = query.trim().toLowerCase()
+    const matches = catalog.filter(({ doc }) => !attached.has(doc.path) &&
+      [doc.title, doc.path, doc.body].some(value => value.toLowerCase().includes(search)))
+    return <div style={{ display: 'grid', gap: 8 }}>
+      <button type="button" className="hover-subtle" style={{ ...BTN, justifySelf: 'start' }}
+        onClick={() => { setPicking(false); setError(false); setQuery('') }}>
+        <ArrowLeft size={12} /> Back to the list
+      </button>
+      <input autoFocus type="search" style={INPUT} aria-label="Search documents and decisions"
+        placeholder="Search documents and decisions" value={query} onChange={e => setQuery(e.target.value)} />
+      {warning}
+      {!matches.length && <p style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)' }}>
+        {search ? 'No matches.' : 'All available files are linked.'}
+      </p>}
+      {matches.map(({ doc, kind }) => <button key={doc.path} type="button" className="hover-subtle"
+        disabled={saving} onClick={() => void update(kind, doc, true)}
+        style={{ ...BTN, textAlign: 'left', gap: 8, padding: 8 }}>
+        {kind === 'docs' ? <BookOpen size={14} /> : <Scale size={14} />}
+        <span style={{ flex: 1, overflowWrap: 'anywhere' }}>{doc.title}
+          <small style={{ display: 'block', color: 'var(--color-text-muted)' }}>{doc.path}</small>
+        </span>
+        <Link2 size={12} /> Link
+      </button>)}
+    </div>
+  }
+
+  function actions(kind: DocsKind, doc: DocConcept) {
+    if (!elementId) return null
+    const names = owners.get(doc.path)
+    const dir = scoped.scope[kind]
+    const direct = dir && bundles[bundleKey(kind, dir)]?.concepts.some(c => c.path === doc.path)
+    if (!names || direct) return null
+    return <LinkDetails key={elementId} names={names} title={doc.title} saving={saving}
+      onUnlink={() => void update(kind, doc, false)} />
+  }
+
   const empty = all.length === 0
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -113,8 +202,9 @@ export default function DocsPane({ workspace, elementId }: DocsPaneProps) {
                 : 'No documentation is attached to this workspace. Add a doc or a decision record and c4hero links the folder from the DSL.'}
         </p>
       )}
-      <ConceptList heading="Documentation" icon={BookOpen} concepts={scoped.docs} onOpen={(c) => setOpenPath(c.path)} />
-      <ConceptList heading="Decisions" icon={Scale} concepts={scoped.adrs} onOpen={(c) => setOpenPath(c.path)} />
+      {warning}
+      <ConceptList heading="Documentation" icon={BookOpen} concepts={scoped.docs} actions={c => actions('docs', c)} onOpen={(c) => setOpenPath(c.path)} />
+      <ConceptList heading="Decisions" icon={Scale} concepts={scoped.adrs} actions={c => actions('adrs', c)} onOpen={(c) => setOpenPath(c.path)} />
       {canCreate && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           <button type="button" className="hover-subtle" onClick={() => setCreating('docs')} style={BTN}>
@@ -123,6 +213,11 @@ export default function DocsPane({ workspace, elementId }: DocsPaneProps) {
           <button type="button" className="hover-subtle" onClick={() => setCreating('adrs')} style={BTN}>
             <Scale size={12} /> New decision
           </button>
+          {elementId && catalog.length > 0 && (
+            <button type="button" className="hover-subtle" style={BTN} onClick={() => { setPicking(true); setError(false) }}>
+              <Link2 size={12} /> Link existing
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -131,7 +226,32 @@ export default function DocsPane({ workspace, elementId }: DocsPaneProps) {
 
 // ─── Pieces ──────────────────────────────────────────────────────────
 
-function ConceptList({ heading, icon: Icon, concepts, onOpen }: {
+function LinkDetails({ names, title, saving, onUnlink }: {
+  names: string[]
+  title: string
+  saving: boolean
+  onUnlink: () => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  return <>
+    <button type="button" className="hover-subtle" aria-expanded={expanded}
+      aria-label={`Linked elements for ${title} (${names.length})`} title="Linked elements"
+      onClick={() => setExpanded(!expanded)}
+      style={{ ...BTN, padding: 6, border: 0, color: names.length > 1 ? 'var(--color-accent)' : 'var(--color-text-muted)' }}>
+      <Link2 size={13} />{names.length > 1 && names.length}
+    </button>
+    {expanded && <div style={{ width: '100%', padding: '4px 8px 10px', fontSize: 'var(--text-xs)', overflowWrap: 'anywhere' }}>
+      <div style={{ color: 'var(--color-text-muted)' }}>Linked elements</div>
+      <div style={{ marginBottom: 6 }}>{names.join(' · ')}</div>
+      <button type="button" className="hover-subtle" style={BTN} disabled={saving} onClick={onUnlink}>
+        <Link2Off size={12} /> Unlink from this element
+      </button>
+    </div>}
+  </>
+}
+
+function ConceptList({ heading, icon: Icon, concepts, onOpen, actions }: {
+  actions: (c: DocConcept) => React.ReactNode
   heading: string
   icon: typeof BookOpen
   concepts: DocConcept[]
@@ -147,12 +267,12 @@ function ConceptList({ heading, icon: Icon, concepts, onOpen }: {
         {concepts.map((c) => {
           const superseded = c.supersededBy.length > 0 || /^superseded/i.test(c.status ?? '')
           return (
-            <li key={c.path}>
+            <li key={c.path} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
               <button
                 type="button"
                 onClick={() => onOpen(c)}
                 style={{
-                  width: '100%', textAlign: 'left', display: 'flex', alignItems: 'baseline', gap: 8,
+                  flex: 1, minWidth: 0, overflowWrap: 'anywhere', textAlign: 'left', display: 'flex', alignItems: 'baseline', gap: 8,
                   padding: '6px 8px', borderRadius: 'var(--radius-sm)', border: '1px solid transparent',
                   background: 'transparent', color: 'var(--color-text-primary)', cursor: 'pointer',
                   opacity: superseded ? 0.6 : 1,
@@ -163,6 +283,7 @@ function ConceptList({ heading, icon: Icon, concepts, onOpen }: {
                 <span style={{ flex: 1, fontSize: 'var(--text-sm)', textDecoration: superseded ? 'line-through' : undefined }}>{c.title}</span>
                 {c.status && <StatusChip status={c.status} />}
               </button>
+              {actions(c)}
             </li>
           )
         })}
@@ -184,12 +305,15 @@ function StatusChip({ status }: { status: string }) {
   )
 }
 
-function DocReader({ concept, siblings, onBack, onNavigate }: {
+function DocReader({ concept, owners, workspace, siblings, onBack, onNavigate }: {
+  owners: string[]
+  workspace: Workspace
   concept: DocConcept
   siblings: DocConcept[]
   onBack: () => void
   onNavigate: (c: DocConcept) => void
 }) {
+  const [editing, setEditing] = useState(false)
   const byFile = new Map(siblings.map((c) => [c.file.toLowerCase(), c]))
   const resolve = (href: string): DocConcept | undefined => {
     const clean = href.replace(/[?#].*$/, '')
@@ -221,7 +345,11 @@ function DocReader({ concept, siblings, onBack, onNavigate }: {
           <ArrowLeft size={14} />
         </button>
         <code style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{concept.path}</code>
+        <button type="button" className="hover-subtle" style={{ ...BTN, marginLeft: 'auto' }} onClick={() => setEditing(true)}>
+          <Pencil size={12} /> Edit
+        </button>
       </div>
+      {editing && <DocumentEditor path={concept.path} owners={owners} workspace={workspace} onClose={() => setEditing(false)} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
         <span>{concept.type}</span>
         {concept.status && <StatusChip status={concept.status} />}

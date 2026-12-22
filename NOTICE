@@ -4,3 +4,7 @@ Copyright 2026 The c4hero Project
 This product is licensed under the Apache License, Version 2.0.
 You may obtain a copy of the License in the LICENSE file or at
 http://www.apache.org/licenses/LICENSE-2.0
+
+Architecture Desk is an independent distribution by MrAshki.
+Changes include shared document links, Markdown editing, assistant context
+and a Docker image. The original project does not endorse this distribution.

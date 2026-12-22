@@ -20,6 +20,7 @@ const INTERVIEW_TARGET = 5
 export function InterviewBody({ provider }: { provider: AiProvider }) {
   const workspace = useWorkspaceStore((s) => s.workspace)
   const docsBundles = useDocsStore((s) => s.bundles)
+  const links = useDocsStore((s) => s.links)
   const activeViewKey = useWorkspaceStore((s) => s.activeViewKey)
 
   // Conversation state persists across close→reopen so a long interview resumes.
@@ -71,8 +72,8 @@ export function InterviewBody({ provider }: { provider: AiProvider }) {
   // Memoised: every keystroke in the answer box (and every streamed token)
   // re-renders, and building the section walks and clips every document.
   const docs = useMemo(
-    () => (workspace && view ? buildDocsContext(docsBundles, workspace, view) : null),
-    [docsBundles, workspace, view],
+    () => (workspace && view ? buildDocsContext(docsBundles, workspace, view, { links }) : null),
+    [docsBundles, links, workspace, view],
   )
 
   if (!workspace || !view) return <Empty>Open a view to start an interview.</Empty>

@@ -12,12 +12,13 @@ import type { ElementKind } from './welcomeFormat'
 export function WelcomeMark({ onBack }: { onBack?: () => void }) {
   const img = <img className="welcome-mark" src="/c4-logo.png" alt="" aria-hidden="true" />
   return (
-    <header className="welcome-mark-header">
+    <header className="welcome-mark-header" style={{ flexDirection: 'column', alignItems: 'center', gap: 6 }}>
       {onBack ? (
         <button type="button" className="welcome-mark-button" onClick={onBack} aria-label="Back to start" title="Back to start">
           {img}
         </button>
       ) : img}
+      <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>Architecture Desk · based on c4hero</span>
     </header>
   )
 }

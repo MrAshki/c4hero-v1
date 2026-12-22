@@ -323,11 +323,12 @@ function AppView({
       // Findings surface as each one parses — the user can triage the first
       // while the rest are still generating (the model emits high-severity first).
       const scopedView = runScope === 'view' ? (activeView ?? null) : null
+      const { bundles, links } = useDocsStore.getState()
       await reviewArchitectureStream(provider, ws, scopedView, (finding) => {
         streamed++
         setFindings((f) => [...f, { key: `f:${findingKeyRef.current++}`, scope: runScope, viewKey: runViewKey, finding }])
       // The workspace's !docs / !adrs bundles, so findings can cite them.
-      }, ac.signal, buildDocsContext(useDocsStore.getState().bundles, ws, scopedView))
+      }, ac.signal, buildDocsContext(bundles, ws, scopedView, { links }))
       setReviewRan((r) => ({ ...r, [runRanKey]: true }))
     } catch (err) {
       // A user Stop surfaces as an AbortError — keep what streamed, no error.

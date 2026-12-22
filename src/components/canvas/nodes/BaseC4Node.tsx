@@ -127,9 +127,7 @@ export default function BaseC4Node({
   // Font size from tag style (pixels)
   const resolvedFontSize = style?.fontSize
 
-  // Documentation attached through `!docs` / `!adrs` inside this element's
-  // block. Resolved from the element's own directives, so no builder plumbing.
-  const hasDocs = useDocsStore((s) => selectElementHasDocs(s.bundles, element))
+  const hasDocs = useDocsStore((s) => selectElementHasDocs(s.bundles, element, s.links))
 
   // Semantic zoom: show different detail levels based on viewport zoom
   const zoomLevel = useZoomLevel(data.semantic?.scale ?? 1)

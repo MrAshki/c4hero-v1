@@ -156,7 +156,9 @@ export function ChatBody({ provider, workspace, scopeIds, onClose, onScan }: {
       run.go(
         async (signal) => {
           try {
-            return await answerQuestionStream(provider, ws, null, text, history, (d) => patch(i, (msg) => ({ ...msg, text: (msg as { text: string }).text + d } as ChatMsg)), signal, buildDocsContext(useDocsStore.getState().bundles, ws, null))
+            const { bundles, links } = useDocsStore.getState()
+            const docs = buildDocsContext(bundles, ws, null, { links })
+            return await answerQuestionStream(provider, ws, null, text, history, (d) => patch(i, (msg) => ({ ...msg, text: (msg as { text: string }).text + d } as ChatMsg)), signal, docs)
           } finally {
             // A Stop (or error) still settles the bubble — no stuck caret.
             patch(i, { done: true })

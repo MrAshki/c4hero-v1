@@ -1,0 +1,38 @@
+name: Publish Architecture Desk
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency: publish-architecture-desk
+jobs:
+  publish:
+    if: github.repository == 'MrAshki/c4hero-v1'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and check the image
+        run: |
+          docker build --build-arg REVISION="${GITHUB_SHA}" -t desk:check .
+          docker run -d --name desk -p 127.0.0.1:8080:8080 desk:check
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8080/collection/test/workspace/Containers | grep -q 'id="root"'
+          curl -fsS http://127.0.0.1:8080/AGENTS.md | cmp - templates/AGENTS.md
+          docker exec desk wget -q -O /dev/null http://127.0.0.1:8080/index.html
+      - name: Push image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          image=ghcr.io/mrashki/c4hero-v1
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          publish() {
+            docker tag desk:check "$image:$1"
+            docker push "$image:$1"
+          }
+          publish "sha-$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then publish "$GITHUB_REF_NAME"; fi
+          if [[ "$PRERELEASE" != true ]]; then publish latest; fi

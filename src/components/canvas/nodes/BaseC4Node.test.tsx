@@ -240,6 +240,15 @@ describe('BaseC4Node', () => {
     expect(node.style.getPropertyValue('--node-glow')).toBe('#ff0000')
   })
 
+  it.each(['Hexagon', 'Cloud', 'Pipe', 'Folder', 'Ellipse', 'Circle', 'Diamond'])('draws the %s outline over a tag default', shape => {
+    const { node } = renderNode({
+      element: { properties: { 'c4hero.shape': shape } },
+      data: { style: { tag: 'db', shape: 'Cylinder' } },
+    })
+    expect(node.dataset.shape).toBe(shape)
+    expect(node.querySelector('.c4-shape-frame path')).toBeTruthy()
+  })
+
   it('renders Person shape as a pill with a circular avatar icon', () => {
     const { node } = renderNode({ data: { style: { tag: 'Person', shape: 'Person' } } })
     expect(node.className).toContain('c4-node-person')

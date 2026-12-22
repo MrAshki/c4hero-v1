@@ -5,7 +5,7 @@
 import type { CSSProperties } from 'react'
 
 export const STRUCTURIZR_SHAPES = [
-  'Box', 'RoundedBox', 'Circle', 'Ellipse', 'Hexagon',
+  'Box', 'RoundedBox', 'Circle', 'Ellipse', 'Hexagon', 'Diamond', 'Cloud',
   'Cylinder', 'Pipe', 'Person', 'Robot', 'Folder',
   'WebBrowser', 'MobileDevicePortrait', 'MobileDeviceLandscape', 'Component',
 ]

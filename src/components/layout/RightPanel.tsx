@@ -8,6 +8,7 @@ import { X, Plus, ArrowRight, ArrowUpRight, ArrowDownLeft, ExternalLink, Eye, Ey
 import { TYPE_COLORS, getElementTypeLabel } from '@/lib/elementMeta'
 import { normalizeSafeExternalUrl } from '@/lib/safeUrl'
 import DocsPane from '@/components/docs/DocsPane'
+import { STRUCTURIZR_SHAPES, fieldInputStyle } from './tagStyleConstants'
 import { FieldLabel, EditableField, TechnologyField, OwnerField } from './right-panel/fields'
 import TechIconField from './right-panel/TechIconField'
 import PerspectivesEditor from './right-panel/PerspectivesEditor'
@@ -440,6 +441,18 @@ function ElementProperties({ element, onClose }: { element: ModelElement; onClos
                 </div>
               </div>
             )}
+            <div>
+              <FieldLabel>Shape</FieldLabel>
+              <select
+                aria-label="Element shape"
+                style={{ ...fieldInputStyle, height: 32, outline: undefined }}
+                value={element.properties['c4hero.shape'] ?? ''}
+                onChange={(event) => updateElement(element.id, { shape: event.target.value || undefined })}
+              >
+                <option value="">Default (from tags)</option>
+                {STRUCTURIZR_SHAPES.map(shape => <option key={shape} value={shape}>{shape.toLowerCase()}</option>)}
+              </select>
+            </div>
             <div>
               <FieldLabel>Icon</FieldLabel>
               <TechIconField properties={element.properties} technology={tech} onChange={(icon) => updateElement(element.id, { icon })} />

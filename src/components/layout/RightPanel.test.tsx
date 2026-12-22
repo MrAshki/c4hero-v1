@@ -90,6 +90,18 @@ describe('RightPanel', () => {
     expect(screen.getByText('Alice')).toBeTruthy()
   })
 
+  it('sets and clears an individual shape in Properties', () => {
+    useWorkspaceStore.getState().loadWorkspace(makeWs())
+    useWorkspaceStore.getState().selectElements(['api'])
+    render(<RightPanel />)
+    const field = screen.getByLabelText('Element shape')
+    const properties = () => useWorkspaceStore.getState().workspace!.model.softwareSystems[0].properties
+    fireEvent.change(field, { target: { value: 'Pipe' } })
+    expect(properties()['c4hero.shape']).toBe('Pipe')
+    fireEvent.change(field, { target: { value: '' } })
+    expect(properties()['c4hero.shape']).toBeUndefined()
+  })
+
   it('shows correct element type label', () => {
     useWorkspaceStore.getState().loadWorkspace(makeWs())
     useWorkspaceStore.getState().selectElements(['alice'])

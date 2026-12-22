@@ -2599,14 +2599,43 @@ textarea:focus-visible {
 .c4-md th { background: var(--color-surface-2); font-weight: 600; }
 .c4-docs-row:hover { background: var(--color-surface-2) !important; border-color: var(--color-border) !important; }
 
+.c4-node[data-framed] {
+  isolation: isolate;
+  min-width: 250px;
+  box-shadow: none !important;
+}
+.c4-shape-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: -1;
+  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 20%));
+}
+.c4-node[data-framed] > div:has(> .c4-node-header) {
+  grid-row: 2;
+  align-self: center;
+  min-width: 0;
+  padding-block: 6px;
+}
+.c4-node[data-framed]:hover > .c4-shape-frame,
+.c4-node-highlighted > .c4-node > .c4-shape-frame {
+  filter: drop-shadow(0 0 6px var(--node-glow));
+}
+.c4-node.selected > .c4-shape-frame {
+  filter: drop-shadow(0 0 3px var(--node-glow)) drop-shadow(0 0 8px var(--node-glow));
+}
+
 /* Keep the title visible above the child graph; fade only the parent body. */
-.c4-node[data-semantic-reveal] > .c4-node-body {
+.c4-node[data-semantic-reveal] .c4-node-body {
   opacity: var(--semantic-content-opacity, 1);
 }
 
 /* A nested card too small to read shows only its name, filling the card. */
-.c4-node[data-semantic-label] > .c4-node-header,
-.c4-node[data-semantic-label] > .c4-node-body {
+.c4-node[data-semantic-label] .c4-node-header,
+.c4-node[data-semantic-label] .c4-node-body {
   visibility: hidden;
 }
 .c4-node-label {

@@ -382,6 +382,7 @@ export type ElementPatch = Partial<Pick<ModelElement, 'name' | 'description' | '
     /** Pinned technology icon slug, `none` to hide it, or undefined for
      *  auto-detect. Stored as the `c4hero.icon` property (TEA-381). */
     icon?: string
+    shape?: string
     /** Code location (repo-relative directory), or empty/undefined to
      *  clear it. Stored as the `c4hero.path` property (TEA-165). */
     codePath?: string
@@ -426,6 +427,11 @@ export function applyElementPatch(ws: Workspace, id: string, patch: ElementPatch
         delete el.properties[TECH_ICON_PROPERTY]
         changed = true
       }
+    }
+    if ('shape' in patch && el.properties['c4hero.shape'] !== (patch.shape || undefined)) {
+      if (patch.shape) el.properties['c4hero.shape'] = patch.shape
+      else delete el.properties['c4hero.shape']
+      changed = true
     }
     if ('codePath' in patch) {
       const cur = el.properties[CODE_PATH_PROPERTY]

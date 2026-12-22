@@ -6,17 +6,16 @@ It is based on c4hero. See [NOTICE](NOTICE), [LICENSE](LICENSE) and [TRADEMARKS.
 Install Docker Desktop with Linux containers. Run this command to start the editor.
 
 ```sh
-docker run --rm -d --pull=always --name architecture-desk -p 127.0.0.1:8080:8080 ghcr.io/mrashki/c4hero-v1:latest
+docker run --rm -d --pull=always --name architecture-desk -p 127.0.0.1:18473:8080 ghcr.io/mrashki/c4hero-v1:latest
 ```
 
-Open http://127.0.0.1:8080 in Chrome or Edge. Open your architecture folder as a collection.
+Open http://127.0.0.1:18473 in Chrome or Edge. Open your architecture folder as a collection.
 The browser reads the files on your computer. No volume mount is necessary.
-Use [AGENTS.md](templates/AGENTS.md) in that folder. You can also get it from http://127.0.0.1:8080/AGENTS.md.
+Use [AGENTS.md](templates/AGENTS.md) in that folder. You can also get it from http://127.0.0.1:18473/AGENTS.md.
 Start Codex in the architecture folder or tell it to read the file explicitly.
 Changes to architecture files do not require an image build.
 
-If port 8080 is in use, replace `127.0.0.1:8080:8080` with `127.0.0.1:8081:8080`.
-Then open http://127.0.0.1:8081 in the browser.
+The host uses port 18473. The container uses port 8080.
 
 To update a running editor, save your work, run `docker stop architecture-desk` and repeat the start command.
 If the editor is stopped, run only the start command. No local source folder is necessary.

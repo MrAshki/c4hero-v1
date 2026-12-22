@@ -16,7 +16,7 @@ jobs:
     if: github.repository == 'MrAshki/c4hero-v1' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Build and check the image

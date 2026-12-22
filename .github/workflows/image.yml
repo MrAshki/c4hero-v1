@@ -19,7 +19,8 @@ jobs:
         run: |
           docker build --build-arg REVISION="${GITHUB_SHA}" -t desk:check .
           docker run -d --name desk -p 127.0.0.1:8080:8080 desk:check
-          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8080/collection/test/workspace/Containers | grep -q 'id="root"'
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 -o "$RUNNER_TEMP/desk.html" http://127.0.0.1:8080/collection/test/workspace/Containers
+          grep -q 'id="root"' "$RUNNER_TEMP/desk.html"
           curl -fsS http://127.0.0.1:8080/AGENTS.md | cmp - templates/AGENTS.md
           docker exec desk wget -q -O /dev/null http://127.0.0.1:8080/index.html
       - name: Push image
